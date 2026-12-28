@@ -14,7 +14,7 @@ from PIL import Image
 
 import earthlapse.mcp_server as mcp_server
 import earthlapse.pipeline as pipeline
-from earthlapse.composite import Composite, Water
+from earthlapse.composite import Composite, Cover, Water
 from earthlapse.place import Area, PlaceNotFound, PlaceSearchFailed
 from earthlapse.timelapse import YearFrame
 
@@ -44,6 +44,9 @@ def downloads(monkeypatch, tmp_path):
             frame = YearFrame(year, Composite(picture, 3, 1.0, 0.0, 0.0), [f"{year}-07-0{d}" for d in (1, 2, 3)])
             if water:
                 frame.water = Water(km2=2.5 - 0.5 * (year - years[0]), unseen_km2=0.0, box_km2=36.0, pixel_m=20.0)
+            if green and year != years[-1]:
+                frame.green = Cover(km2=0.0 if year == years[0] else 3.4, unseen_km2=3.6,
+                                    box_km2=36.0, pixel_m=20.0)
             frames.append(frame)
             if progress is not None:
                 progress.step()
@@ -76,9 +79,10 @@ def test_one_tool_whose_schema_explains_every_argument():
     tool = tools[0]
     arguments = tool.input_schema["properties"]
     assert set(arguments) == {
-        "place", "center", "bbox", "size", "from_year", "to_year", "months", "format", "width", "out", "water", "watermark"
+        "place", "center", "bbox", "size", "from_year", "to_year", "months", "format", "width", "out", "water", "green", "watermark"
     }
     assert arguments["water"]["default"] is False and arguments["watermark"]["default"] is True
+    assert arguments["green"]["default"] is False
     assert all(spec.get("description") for spec in arguments.values())
     assert arguments["format"]["enum"] == ["webp", "gif", "mp4"]
     assert tool.annotations.open_world_hint is True
@@ -160,7 +164,7 @@ def test_mistakes_are_explained_with_the_tool_argument_names(downloads):
     assert "from_year" in message and "--" not in message
 
 
-@pytest.mark.parametrize("extra", [{"green": True}, {"seconds": 2, "max_mb": 5}])
+@pytest.mark.parametrize("extra", [{"seconds": 2}, {"seconds": 2, "max_mb": 5}])
 def test_an_argument_the_tool_doesnt_have_is_refused_not_dropped(downloads, tmp_path, extra):
     result = call({"place": "Test Place", **extra})
     assert result.is_error
@@ -229,6 +233,42 @@ def test_water_numbers_come_back_only_when_asked(downloads):
     assert data["water"]["pixel_m"] == 20.0 and "NDWI" in data["water"]["method"]
     assert "the box, not the whole place" in text and "  2024  2.5 km²" in text
     assert "2024 to 2025: down about 0.5 km²" in text
+
+
+@pytest.mark.parametrize("water", [False, True])
+def test_green_numbers_come_back_only_when_asked(downloads, water):
+    request = {"place": "Test Place", "from_year": 2023, "to_year": 2025, "water": water}
+    plain = call(request)
+    assert not plain.is_error
+    assert "green" not in plain.structured_content
+    assert all("green_km2" not in year for year in plain.structured_content["years"])
+    assert "Green vegetation" not in plain.content[1].text
+
+    result = call({**request, "green": True})
+    assert not result.is_error
+    data, text = result.structured_content, result.content[1].text
+    assert [year["green_km2"] for year in data["years"]] == [0.0, 3.4, None]
+    assert [year["green_unseen_km2"] for year in data["years"]] == [3.6, 3.6, None]
+    assert data["green"]["pixel_m"] == 20.0
+    assert "NDVI" in data["green"]["method"]
+    for warning in ("can miss sparse plants", "A drop alone doesn't show that trees were cut down"):
+        assert warning in text and warning in data["green"]["method"]
+    assert "10% of the box unmeasured" in text and "2025  not measured" in text
+    assert ("water" in data) is water and ("Open water" in text) is water
+
+
+def test_green_option_distinguishes_background_jobs(downloads, monkeypatch):
+    monkeypatch.setenv("EARTHLAPSE_MCP_WAIT", "0.3")
+    downloads.clear()
+    request = {"place": "Test Place", "from_year": 2024, "to_year": 2025}
+    assert call(request).structured_content["status"] == "running"
+    assert call({**request, "green": True}).structured_content["status"] == "queued"
+    assert len(mcp_server._jobs) == 2
+    downloads.set()
+    monkeypatch.setenv("EARTHLAPSE_MCP_WAIT", "10")
+    result = call({**request, "green": True})
+    assert result.structured_content["status"] == "done"
+    assert result.structured_content["years"][0]["green_km2"] == 0.0
 
 
 def test_a_year_whose_months_arent_over_says_so(downloads, monkeypatch):

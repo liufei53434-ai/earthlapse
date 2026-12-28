@@ -51,6 +51,15 @@ WATER_METHOD = (
     "year to the next. Trust big, lasting changes."
 )
 
+GREEN_METHOD = (
+    f"Each pixel counts by the share of its clear views with NDVI at least {GREEN_NDVI:.2f} "
+    f"and near-infrared reflectance at least {GREEN_NIR_MIN / 10000:.0%}. "
+    "NDVI is (near-infrared − red) / (near-infrared + red). "
+    "The reflectance check keeps dark water from looking green. These cutoffs can miss sparse plants. "
+    "Rain, harvests and the dates of the passes can change the figure even within a month. "
+    "A drop alone doesn't show that trees were cut down."
+)
+
 WASHED_OUT = (
     "The ground here is very bright, and its full range of colours couldn't be downloaded, so sand may look "
     "yellow and washed out. The same command again tries once more, and keeps what it already has."
@@ -271,14 +280,7 @@ def green_report(result: Result) -> list[str]:
         if result.plan.unfinished(frame.year):
             notes.append("these months aren't over yet")
         lines.append(f"  {frame.year}  {rough_km2(green.km2)} km²" + (f"  ({'; '.join(notes)})" if notes else ""))
-    lines.append(
-        f"Each pixel counts by the share of its clear views with NDVI at least {GREEN_NDVI:.2f} "
-        f"and near-infrared reflectance at least {GREEN_NIR_MIN / 10000:.0%}. "
-        "NDVI is (near-infrared − red) / (near-infrared + red). "
-        "The reflectance check keeps dark water from looking green. These cutoffs can miss sparse plants. "
-        "Rain, harvests and the dates of the passes can change the figure even within a month. "
-        "A drop alone doesn't show that trees were cut down."
-    )
+    lines.append(GREEN_METHOD)
     return lines
 
 

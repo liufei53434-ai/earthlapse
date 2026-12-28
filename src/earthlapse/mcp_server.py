@@ -31,11 +31,13 @@ from . import __version__
 from .cache import Cache
 from .pipeline import (
     FORMATS,
+    GREEN_METHOD,
     WASHED_OUT,
     WATER_METHOD,
     NothingToShow,
     Plan,
     Result,
+    green_report,
     make_plan,
     make_timelapse,
     output_folder,
@@ -55,7 +57,7 @@ INSTRUCTIONS = """\
 earthlapse shows how any place on Earth has changed since 2017, from free Sentinel-2 satellite \
 images: one cloud-free picture per year, from the same months each year. Pixels are 10 m, so \
 roads, buildings, airports, lakes, rivers, coastlines, fields and forests show; cars and single \
-trees don't. On request it also measures the open water in the area each year.
+trees don't. On request it also estimates open water and green vegetation in the box each year.
 
 Use the timelapse tool when someone asks how a place changed over the years, or wants to see \
 something being built, drying up, flooding, eroding or being cleared.
@@ -70,8 +72,11 @@ or with center="lat,lon".
 - For lakes, reservoirs, rivers, floods, wetlands or coastlines, set water=true to get the open \
 water inside the box each year, in km². It is the box, not the whole place, and each year is a \
 few passes, so tides and the passes' dates move it: give the figures as rough and describe big, \
-lasting changes. Water is the only thing this tool measures; don't put numbers on anything else. \
-(The command line can also estimate green vegetation: earthlapse timelapse --green.)
+lasting changes.
+- Set green=true when asked about green cover (alone or together with water=true). It counts crops, \
+lawns and trees alike, and may miss sparse plants. Pass on the unmeasured shares; don't count them \
+as bare ground. A drop alone doesn't show that trees were cut down. These two are all the tool \
+measures; don't put numbers on anything else.
 - Anything shared must carry the credit line from the result ("Contains modified Copernicus \
 Sentinel data ...").
 """
@@ -80,14 +85,14 @@ Sentinel data ...").
 class _Server(MCPServer):
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None) -> CallToolResult:
         """Refuse arguments the tool doesn't have. The library drops them without a word, and an agent
-        that sent green=true would think it had asked for something."""
+        that sent an unsupported option would think it had asked for something."""
         for tool in await self.list_tools():
             known = tool.input_schema["properties"]
             unknown = [argument for argument in arguments if argument not in known]
             if tool.name == name and unknown:
                 raise ToolError(
                     f"Nothing was made: {name} has no argument called {' or '.join(unknown)}. It has {', '.join(known)}. "
-                    "Some options, such as --green, are only on the command line: see earthlapse timelapse --help."
+                    "Some options, such as --seconds, are only on the command line: see earthlapse timelapse --help."
                 )
         return await super().call_tool(name, arguments, context)
 
@@ -206,7 +211,7 @@ def _not_yet(job: Job) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=data)
 
 
-def _finished(result: Result, water: bool = False) -> CallToolResult:
+def _finished(result: Result, water: bool = False, green: bool = False) -> CallToolResult:
     plan, area, grid = result.plan, result.plan.area, result.plan.grid
     path = result.path.expanduser().resolve()
     season = month_label(plan.months)
@@ -257,9 +262,15 @@ def _finished(result: Result, water: bool = False) -> CallToolResult:
             w = frame.water
             year["water_km2"] = float(rough_km2(w.km2)) if w else None
             year["water_unseen_km2"] = float(rough_km2(w.unseen_km2)) if w else None
+        if green:
+            g = frame.green
+            year["green_km2"] = float(rough_km2(g.km2)) if g else None
+            year["green_unseen_km2"] = float(rough_km2(g.unseen_km2)) if g else None
         years.append(year)
     if water:
         lines += ["", *water_report(result)]
+    if green:
+        lines += ["", *green_report(result)]
     lines += [
         "",
         f"The image shows every year in order, {result.shown[0]} at top left.",
@@ -292,6 +303,13 @@ def _finished(result: Result, water: bool = False) -> CallToolResult:
             "box_km": [round(width_km, 2), round(height_km, 2)],
             "pixel_m": float(measured[0].pixel_m) if measured else None,
             "method": WATER_METHOD,
+        }
+    if green:
+        measured = [f.green for f in result.frames if f.green is not None]
+        data["green"] = {
+            "box_km": [round(width_km, 2), round(height_km, 2)],
+            "pixel_m": float(measured[0].pixel_m) if measured else None,
+            "method": GREEN_METHOD,
         }
     image = ImageContent(type="image", data=base64.b64encode(buffer.getvalue()).decode("ascii"), mime_type="image/jpeg")
     return CallToolResult(content=[image, TextContent(type="text", text="\n".join(lines))], structured_content=data)
@@ -367,6 +385,13 @@ async def timelapse(
             "rivers, floods, wetlands and coastlines. Adds a smaller second download per pass."
         ),
     ] = False,
+    green: Annotated[
+        bool,
+        Field(
+            description="Also estimate the green vegetation inside the box each year, in km², using the red and "
+            "near-infrared bands. Can be combined with water. Includes crops, lawns and trees, not just forest."
+        ),
+    ] = False,
     watermark: Annotated[
         bool,
         Field(
@@ -388,7 +413,8 @@ async def timelapse(
 
     Give a place name, or center, or bbox. Returns a picture of every year side by side, the saved
     file's path, the place OpenStreetMap matched, and how clear each year was; with water=true, also
-    the open water in the box each year. A new place takes one to three minutes: if the status is
+    the open water in the box each year, and with green=true, the green vegetation. A new place
+    takes one to three minutes: if the status is
     "running" or "queued", call again with exactly the same arguments.
     """
     started = time.monotonic()
@@ -404,7 +430,7 @@ async def timelapse(
 
     ext = target.suffix.lower() if target else f".{format}"
     # The label is the title on every frame, so a call that only renames the place is a new job.
-    key = (plan.grid.signature(), plan.area.label, tuple(plan.years), plan.months, ext, width, str(target), water, watermark)
+    key = (plan.grid.signature(), plan.area.label, tuple(plan.years), plan.months, ext, width, str(target), water, green, watermark)
     job = _jobs.get(key)
     if job is None:
         for old in [k for k, j in _jobs.items() if j.future.done()]:
@@ -424,6 +450,7 @@ async def timelapse(
             width=width,
             progress=progress,
             water=water,
+            green=green,
             watermark=watermark,
         )
         job = _jobs[key] = Job(future, progress, plan)
@@ -447,7 +474,7 @@ async def timelapse(
         result = job.future.result()
     except Exception as error:
         raise _tool_error(error, place) from error
-    return _finished(result, water)
+    return _finished(result, water, green)
 
 
 def serve() -> int:

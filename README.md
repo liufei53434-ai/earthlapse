@@ -41,7 +41,7 @@ Everywhere else, and in everything you make with the program, a pixel is 10 m at
 
 - **What you get.** Name a place. earthlapse finds the passes of the European Sentinel-2 satellites over it, picks the clear views, removes the clouds and writes a timelapse: GIF, WebP or MP4, one frame per year, each frame labelled and credited.
 - **What shows.** Pixels are 10 m: airports, roads, factories, floods, coastlines, mines and forests show clearly; houses and cars don't. It is not a high-resolution camera.
-- **Water and vegetation.** Add [`--water`](#water) for open water or [`--green`](#green-vegetation) for green vegetation inside the box each year, in km². You can use both together. They are command line options. An AI agent can ask for the water figures too, but not the green ones. The page in your browser, the website and the GitHub action have neither yet.
+- **Water and vegetation.** Add [`--water`](#water) for open water or [`--green`](#green-vegetation) for green vegetation inside the box each year, in km². You can use both together. The MCP tool accepts water too. In 0.1.8 and later it also accepts green vegetation, alone or with water. The page in your browser, the website and the GitHub action have neither yet.
 
 <details>
 <summary>How it treats clouds, colours and deserts</summary>
@@ -248,7 +248,7 @@ Some files add 1000 to both bands. Each tile's red band is checked against its o
 
 <!-- mcp-name: io.github.supremeinferno/earthlapse -->
 
-`earthlapse mcp` runs earthlapse as an [MCP](https://modelcontextprotocol.io) server, so an AI agent can make timelapses for you. Ask "how was Navi Mumbai's new airport built?" and the agent gets back every year side by side in one picture, which it can look at and describe, along with the saved animation, the place OpenStreetMap matched, and how clear each year was. For questions about lakes, rivers or coasts it can ask for the water figures too (`water: true`). `--green` is only on the command line.
+`earthlapse mcp` runs earthlapse as an [MCP](https://modelcontextprotocol.io) server, so an AI agent can make timelapses for you. Ask "how was Navi Mumbai's new airport built?" and the agent gets back every year side by side in one picture, which it can look at and describe, along with the saved animation, the place OpenStreetMap matched, and how clear each year was. For questions about lakes, rivers or coasts it can ask for the water figures too (`water: true`); for green cover, use `green: true` (0.1.8 and later). They can be combined.
 
 After installing (above), add it to your agent. Claude Code:
 

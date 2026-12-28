@@ -7,7 +7,7 @@ compatibility: Needs the earthlapse MCP server (its tool is called timelapse) or
 
 # earthlapse: how a place changed, seen from orbit
 
-earthlapse makes one cloud-free picture per year of a square area, from the same months of every year, and saves them as an animation. It also gives you every year side by side in one still picture. That picture is what you look at, because you can't watch an animation. The images come from the European Sentinel-2 satellites: free, public, 10 m pixels. On request it also measures the open water in the area each year, and on the command line the green vegetation too. Those two are all it measures.
+earthlapse makes one cloud-free picture per year of a square area, from the same months of every year, and saves them as an animation. It also gives you every year side by side in one still picture. That picture is what you look at, because you can't watch an animation. The images come from the European Sentinel-2 satellites: free, public, 10 m pixels. On request it also measures the open water in the area each year, and the green vegetation too. Those two are all it measures.
 
 ## Pick the route
 
@@ -30,10 +30,12 @@ If the user would rather look through the years themselves, `earthlapse web` (0.
   Every year uses the same months either way, which is what makes the years comparable.
 - **Water.** When the question is about a lake, reservoir, river, flood, wetland or coastline, ask for the water figures: `water=true` in the tool, `--water` on the command line. They cover the box only, so make the box cover the water you mean. A named place's box stops at 25 km, and the result says when it cut a bigger place down. Give a larger size to take in a whole lake: the pixels get coarser, which is fine for water. If a year's figure says part of the box was never seen clearly, that figure may be low; pass that on.
 
+- **Green vegetation.** For questions about green cover, use `green=true` in the tool (0.1.8 and later) or `--green` on the command line (0.1.7 and later). You can ask for both water and green cover at once. The figures count crops, lawns and trees, and may miss sparse plants. Pass on the unmeasured areas and the caveat that a drop by itself does not show that trees were cut down.
+
 ## Run it through the MCP tool
 
 - A place that hasn't been fetched before takes one to three minutes, and a desert several, because it needs about three times the download. If the result's status is "running" or "queued", call the tool again with exactly the same arguments, and keep going until it's done. Let the user know it's downloading. Changing any argument, even `out`, `format` or `width`, starts a new job behind the first one.
-- A finished result holds the picture of every year, the saved file's path, the place OpenStreetMap matched, and each year's passes and how clearly it was seen. With `water=true` it also lists the open water in the box each year, and the change from the first year to the last.
+- A finished result holds the picture of every year, the saved file's path, the place OpenStreetMap matched, and each year's passes and how clearly it was seen. With `water=true` it also lists the open water in the box each year, and the change from the first year to the last. With `green=true` it lists the green vegetation each year and the unmeasured areas.
 
 ## Run it from the command line
 
@@ -46,7 +48,7 @@ earthlapse timelapse "Navi Mumbai International Airport" \
 - Always pass `--out`. Without it, the command writes a GIF into the current folder, which may be the user's project.
 - Pass `--sheet` and open that image: it's every year side by side.
 - Read stderr. The matched place ("Found ..."), one line per year and the credit line are printed there, while stdout holds only the output path. Don't use `--quiet`.
-- Other options: `--center LAT,LON`, `--size 8km`, `--bbox W,S,E,N`, `--from YEAR`, `--to YEAR`, `--months 1-4`, `--water`, which prints the open water each year on stderr, and `--green`, which does the same for green vegetation (0.1.7 and later; the MCP tool doesn't have it). `earthlapse timelapse --help` lists them all.
+- Other options: `--center LAT,LON`, `--size 8km`, `--bbox W,S,E,N`, `--from YEAR`, `--to YEAR`, `--months 1-4`, `--water`, which prints the open water each year on stderr, and `--green`, which does the same for green vegetation (0.1.7 and later). `earthlapse timelapse --help` lists them all.
 
 ## Check before you describe anything
 
