@@ -42,8 +42,9 @@ class Page:
         """Send the form and wait for the timelapse, or for what went wrong."""
         status, job = self.json("POST", "/timelapses", {"place": "Test Place", "from": 2024, "to": 2026, **form})
         assert status == 202, job
-        until = time.monotonic() + 10
-        while job["status"] in ("queued", "running") and time.monotonic() < until:
+        until = time.monotonic() + 60  # one took 17 seconds on a busy computer
+        while job["status"] in ("queued", "running"):
+            assert time.monotonic() < until, "the timelapse wasn't finished after 60 seconds"
             time.sleep(0.02)
             status, job = self.json("GET", f"/timelapses/{job['id']}")
             assert status == 200
