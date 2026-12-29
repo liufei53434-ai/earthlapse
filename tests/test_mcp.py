@@ -33,7 +33,7 @@ def downloads(monkeypatch, tmp_path):
     flowing = threading.Event()
     flowing.set()
 
-    def fake_build_years(area, grid, years, months, cache, log, max_passes=6, progress=None, water=False, green=False):
+    def fake_build_years(area, grid, years, months, cache, log, max_passes=6, progress=None, water=False, green=False, catalogue=None):
         if progress is not None:
             progress.begin("downloading pictures", len(years))
         assert flowing.wait(10), "the test never let the downloads finish"
