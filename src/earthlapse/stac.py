@@ -90,14 +90,14 @@ class Catalogue:
         try:
             return ask(False)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            if isinstance(error, urllib.error.HTTPError) and not _temporary(error.code):
+            if isinstance(error, urllib.error.HTTPError) and not temporary_status(error.code):
                 raise
         self.planetary = True
         log("Earth Search didn't answer. Using the Planetary Computer for all years.")
         return ask(True)
 
 
-def _temporary(status: int) -> bool:
+def temporary_status(status: int) -> bool:
     return status == 429 or 500 <= status < 600
 
 
@@ -166,7 +166,7 @@ def _post(body: dict, retries: int = 3, *, planetary: bool = False) -> dict:
             _check_answer(answer, "bbox" in body)
             return answer
         except (OSError, http.client.HTTPException, ValueError, TypeError) as error:
-            if isinstance(error, urllib.error.HTTPError) and not _temporary(error.code):
+            if isinstance(error, urllib.error.HTTPError) and not temporary_status(error.code):
                 raise  # asking a different catalogue won't correct a bad question
             if attempt == retries - 1:
                 if isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError)):

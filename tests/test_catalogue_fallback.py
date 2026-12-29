@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 import urllib.error
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -188,6 +189,47 @@ def test_only_uncached_planetary_files_need_a_token(monkeypatch, tmp_path):
     assert timelapse._read(scene, "scl", grid, cache).item() == 5 and len(tokens) == 2
     assert planetary.signed(scene.visual) == scene.visual + "?3"
     assert timelapse._read(earth, "scl", grid, cache).item() == 4
+
+
+@pytest.mark.parametrize("failures", [[503], [429, 503], [TimeoutError(), b"{}"]])
+def test_a_temporary_token_failure_is_retried_and_the_result_is_shared(monkeypatch, failures):
+    replies = iter([*failures, b'{"token":"fresh","msft:expiry":"2099-01-01T00:00:00Z"}'])
+    waits = []
+
+    def issue_token(request, timeout):
+        assert request.full_url == planetary.TOKEN_URL
+        reply = next(replies)
+        if isinstance(reply, int):
+            raise urllib.error.HTTPError(request.full_url, reply, "busy", {}, None)
+        if isinstance(reply, TimeoutError):
+            raise reply
+        return io.BytesIO(reply)
+
+    monkeypatch.setattr(planetary, "_token", "")
+    monkeypatch.setattr(planetary, "_expires", datetime.min.replace(tzinfo=timezone.utc))
+    monkeypatch.setattr(planetary.urllib.request, "urlopen", issue_token)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    for band in ("B04.tif", "B08.tif"):
+        assert planetary.signed(ROOT + band) == ROOT + band + "?fresh"
+    assert waits == [2, 4][:len(failures)]
+
+
+@pytest.mark.parametrize("status, waits", [(400, []), (503, [2, 4])])
+def test_token_retries_stop_on_a_bad_request_or_after_three_attempts(monkeypatch, status, waits):
+    calls, delays = [], []
+
+    def unavailable(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, status, "error", {}, None)
+
+    monkeypatch.setattr(planetary, "_token", "")
+    monkeypatch.setattr(planetary.urllib.request, "urlopen", unavailable)
+    monkeypatch.setattr(time, "sleep", delays.append)
+    with pytest.raises(urllib.error.HTTPError) as failed:
+        planetary.signed(ROOT + "visual.tif")
+    assert failed.value.code == status
+    assert calls == [planetary.TOKEN_URL] * (len(waits) + 1)
+    assert delays == waits
 
 
 def test_unexpected_asset_hosts_never_get_a_token(monkeypatch):

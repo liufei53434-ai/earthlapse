@@ -60,6 +60,8 @@ GREEN_METHOD = (
     "A drop alone doesn't show that trees were cut down."
 )
 
+PLANETARY_SOURCE = "Earth Search didn't answer, so the passes for all years came from Microsoft's Planetary Computer."
+
 WASHED_OUT = (
     "The ground here is very bright, and its full range of colours couldn't be downloaded, so sand may look "
     "yellow and washed out. The same command again tries once more, and keeps what it already has."
