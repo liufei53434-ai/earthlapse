@@ -18,6 +18,7 @@ TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel2l
 _lock = threading.Lock()
 _token = ""
 _expires = datetime.min.replace(tzinfo=timezone.utc)
+_failure: tuple[float, str] | None = None
 
 
 def _fresh_token() -> tuple[str, datetime]:
@@ -45,10 +46,19 @@ def _fresh_token() -> tuple[str, datetime]:
 
 def signed(href: str, rejected: str | None = None) -> str:
     """Sign just before reading. If several readers get a 403, only the first renews the token."""
-    global _token, _expires
+    global _token, _expires, _failure
     if not href.startswith(FILES):
         raise ConnectionError("unexpected location for a Planetary Computer picture")
     with _lock:
         if not _token or _expires <= datetime.now(timezone.utc) + timedelta(minutes=1) or rejected == f"{href}?{_token}":
-            _token, _expires = _fresh_token()
+            if _failure is not None and time.monotonic() < _failure[0]:
+                raise ConnectionError(_failure[1])
+            try:
+                _token, _expires = _fresh_token()
+            except OSError as error:
+                # Share the failure with waiting readers without retaining the traceback.
+                _token = ""
+                _failure = time.monotonic() + 60, str(error)
+                raise
+            _failure = None
         return f"{href}?{_token}"

@@ -2,8 +2,10 @@
 
 import io
 import json
+import threading
 import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timezone
 
@@ -157,6 +159,13 @@ def test_two_tiles_and_the_latest_copy_of_a_pass(monkeypatch, tmp_path):
     assert "old-token" not in next((tmp_path / "scenes").glob("*.json")).read_text()
 
 
+@pytest.fixture(autouse=True)
+def reset_planetary_token(monkeypatch):
+    monkeypatch.setattr(planetary, "_token", "")
+    monkeypatch.setattr(planetary, "_expires", datetime.min.replace(tzinfo=timezone.utc))
+    monkeypatch.setattr(planetary, "_failure", None)
+
+
 def test_only_uncached_planetary_files_need_a_token(monkeypatch, tmp_path):
     cache, grid = Cache(root=tmp_path), make_grid(BOX)
     scene = stac.scene_from_feature(feature(), planetary=True)
@@ -175,8 +184,6 @@ def test_only_uncached_planetary_files_need_a_token(monkeypatch, tmp_path):
             raise RasterioIOError("HTTP response code: 403")
         return np.array([[5]])
 
-    monkeypatch.setattr(planetary, "_token", "")
-    monkeypatch.setattr(planetary, "_expires", datetime.min.replace(tzinfo=timezone.utc))
     monkeypatch.setattr(planetary.urllib.request, "urlopen", issue_token)
     monkeypatch.setattr(timelapse, "read_on_grid", read)
     assert timelapse._read(earth, "scl", grid, cache).item() == 4 and not tokens
@@ -205,8 +212,6 @@ def test_a_temporary_token_failure_is_retried_and_the_result_is_shared(monkeypat
             raise reply
         return io.BytesIO(reply)
 
-    monkeypatch.setattr(planetary, "_token", "")
-    monkeypatch.setattr(planetary, "_expires", datetime.min.replace(tzinfo=timezone.utc))
     monkeypatch.setattr(planetary.urllib.request, "urlopen", issue_token)
     monkeypatch.setattr(time, "sleep", waits.append)
     for band in ("B04.tif", "B08.tif"):
@@ -222,7 +227,6 @@ def test_token_retries_stop_on_a_bad_request_or_after_three_attempts(monkeypatch
         calls.append(request.full_url)
         raise urllib.error.HTTPError(request.full_url, status, "error", {}, None)
 
-    monkeypatch.setattr(planetary, "_token", "")
     monkeypatch.setattr(planetary.urllib.request, "urlopen", unavailable)
     monkeypatch.setattr(time, "sleep", delays.append)
     with pytest.raises(urllib.error.HTTPError) as failed:
@@ -230,6 +234,36 @@ def test_token_retries_stop_on_a_bad_request_or_after_three_attempts(monkeypatch
     assert failed.value.code == status
     assert calls == [planetary.TOKEN_URL] * (len(waits) + 1)
     assert delays == waits
+
+
+def test_readers_share_a_token_outage_then_retry_after_a_minute(monkeypatch):
+    readers = threading.Barrier(6, timeout=5)
+    calls = []
+    now = 100
+
+    def unavailable(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, None)
+
+    def read(index):
+        readers.wait()
+        with pytest.raises(OSError, match="503"):
+            planetary.signed(ROOT + f"{index}.tif")
+
+    monkeypatch.setattr(planetary.urllib.request, "urlopen", unavailable)
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(read, range(6)))
+    now += 59
+    with pytest.raises(OSError, match="503"):
+        planetary.signed(ROOT + "visual.tif")
+    assert calls == [planetary.TOKEN_URL] * 3
+
+    now += 1
+    response = io.BytesIO(b'{"token":"fresh","msft:expiry":"2099-01-01T00:00:00Z"}')
+    monkeypatch.setattr(planetary.urllib.request, "urlopen", lambda *args, **kwargs: response)
+    assert planetary.signed(ROOT + "visual.tif") == ROOT + "visual.tif?fresh"
 
 
 def test_unexpected_asset_hosts_never_get_a_token(monkeypatch):
